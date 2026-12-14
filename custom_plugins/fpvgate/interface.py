@@ -49,7 +49,7 @@ from Node import Node
 logger = logging.getLogger(__name__)
 
 HTTP_TIMEOUT_S = 2.0
-STREAM_TIMEOUT_S = (3.0, 20.0)  # connect, read (the gate sends RSSI 10-20 times a second)
+STREAM_TIMEOUT_S = (3.0, 5.0)   # connect, read (the gate sends RSSI 10-20 times a second)
 CLOCK_POLL_S = 5.0              # the gate drops the link after 15 s without a poll
 CLOCK_WINDOW = 12               # recent clock samples; the fastest round trip wins
 RECONNECT_S = 3.0
@@ -140,6 +140,7 @@ class FPVGateInterface(BaseHardwareInterface):
         self._last_clock_reading = None
         self._running = False
         self._threads = []
+        self._stream_response = None
         self._session = requests.Session()
         self._push_lock = gevent.lock.BoundedSemaphore()
         self._clock_lock = gevent.lock.BoundedSemaphore()
@@ -232,6 +233,12 @@ class FPVGateInterface(BaseHardwareInterface):
             self._last_pass_s.clear()
             self._offset = None
             logger.info("FPVGate at %s restarted its clock; resynchronizing", self.address)
+            # The gate rebooted, so the event stream is a dead connection that
+            # would only time out later; passes sent meanwhile would be lost.
+            # Close it so the stream loop reconnects now.
+            response = self._stream_response
+            if response is not None:
+                response.close()
         self._last_clock_reading = gate_s
         self._clock.append((t1 - t0, gate_s - (t0 + t1) / 2))
         rtt, offset = min(self._clock)
@@ -285,6 +292,7 @@ class FPVGateInterface(BaseHardwareInterface):
                                        headers={"Accept": "text/event-stream"},
                                        timeout=STREAM_TIMEOUT_S) as response:
                     response.raise_for_status()
+                    self._stream_response = response
                     self._set_connected(True)
                     event, data = None, []
                     # chunk_size=1: the default 512 waits for ~7 events and
@@ -304,6 +312,7 @@ class FPVGateInterface(BaseHardwareInterface):
                             data.append(line[5:].lstrip())
             except Exception as exc:
                 logger.debug("FPVGate stream ended: %s", exc)
+            self._stream_response = None
             self._set_connected(False)
             if self._running:
                 gevent.sleep(RECONNECT_S)
