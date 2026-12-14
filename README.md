@@ -2,15 +2,9 @@
 
 Use an [FPVGate](https://github.com/LouisHitchcock/FPVGate) lap timer as timing hardware in [RotorHazard](https://github.com/RotorHazard/RotorHazard).
 
-**RH timing test:** plugin v2.3.2-rc.1 pairs with gate firmware
-[v1.9.0-alpha-5](https://github.com/LouisHitchcock/FPVGate/releases/tag/v1.9.0-alpha-5).
-Download this test version from its [prerelease page](https://github.com/LouisHitchcock/fpvgate-rh-plugin/releases/tag/v2.3.2-rc.1),
-replace the existing plugin folder and restart RotorHazard. See its release
-notes for the timing test and data collection instructions.
-
 An FPVGate with an ESP32-C5 receiver times up to eight pilots from one gate; an RX5808 FPVGate times one. Either way it appears in RotorHazard as nodes, like any other timer:
 
-- every pass reaches RotorHazard with the gate's own timestamp, so lap times don't depend on Wi-Fi delay
+- passes carry the gate's own timestamp, so lap times don't depend on Wi-Fi delay
 - RotorHazard sets each node's frequency and enter/exit levels on the gate
 - live RSSI for every node on the Run page, with crossing indicators
 - all of RotorHazard's event tools work: heats, classes, formats, results, marshaling
@@ -36,7 +30,11 @@ Community catalogue inclusion is pending. Once approved, open **Settings > Plugi
 2. Restart RotorHazard. The plugin asks the gate how many nodes it has (eight for an ESP32-C5 gate, one for RX5808) and adds them.
 3. The FPVGate panel shows **Connected**, the firmware version and how closely the clocks are synchronized.
 
-Nothing needs setting on the gate.
+Nothing needs setting on the gate. The plugin reconnects when a gate
+reboots. With firmware that advertises `passSeq` in `/api/rh/info`, the
+plugin also recovers up to 64 buffered passes after a connection drops.
+Each recovered pass uses its original gate timestamp. The buffer resets
+when the gate reboots.
 
 On the first connection, the gate's frequencies and enter/exit levels are copied into RotorHazard's current profile. Subsequent frequency and threshold changes in RotorHazard are sent to the gate. An ESP32-C5 gate tunes 5180 to 5917 MHz; a node set outside that range is switched off and RotorHazard logs a warning.
 
@@ -71,6 +69,7 @@ The plugin registers an FPVGate hardware interface with RotorHazard and talks to
 | `GET /api/rh/info` | firmware, receiver, frequency range and each node's frequency and levels |
 | `GET /api/rh/clock` | the gate's clock. Polled every 5 seconds to keep the clocks in step; while it is polled, the gate reports every pass |
 | `POST /api/rh/node` | set one node's frequency and enter/exit levels |
+| `GET /api/rh/passes?since=N` | recover passes after sequence N on firmware with replay |
 | `GET /api/rh/events` | server-sent events for the plugin only: `rhPass` (a pass, timed at its RSSI peak) and `rhRssi` (every node, 20 times a second, each the highest RSSI since the last; 10 on older firmware) |
 
 RotorHazard keeps that RSSI history for each race (the gate declares full RSSI marshaling), so the Marshal page can show the trace and recalculate laps from new Enter/Exit levels.
