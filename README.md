@@ -58,7 +58,10 @@ RotorHazard decides what counts as a split, as for its own split timers: split 1
 
 ## Testing status
 
-The companion Multi-Alpha-2 firmware is a testing release. Release testing covered a Seeed XIAO ESP32S3 with an ESP32-C5 receiver over USB networking, including 28 RotorHazard races. Physical eight-pilot race testing is still outstanding. The Waveshare ESP32-S3-ETH firmware has not been tested on hardware.
+Recovery after a network interruption was bench-tested on Waveshare
+ESP32-S3-ETH with an ESP32-C5 receiver. Earlier tests used a Seeed XIAO
+ESP32S3 with an ESP32-C5 receiver over USB networking, including 28
+RotorHazard races. Physical eight-pilot race testing is still outstanding.
 
 ## How it works
 

@@ -12,7 +12,7 @@
 Normal lap timing supports RotorHazard 4.4.0 and later. Split timing and Sensor
 Tuning require the corresponding RotorHazard APIs. Existing compatible gate
 firmware can use the reconnect fix. Replay requires a firmware build with the
-RotorHazard pass buffer.
+RotorHazard pass buffer. The Waveshare bench build used [FPVGate commit b69631b6](https://git.louishitchcock.xyz/louis/FPVGate/commit/b69631b64ccc06790912996a58d2d0366ff1c8ed).
 
 ## Install
 
