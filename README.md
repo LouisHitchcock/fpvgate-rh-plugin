@@ -1,88 +1,148 @@
 # FPVGate RotorHazard Plugin
 
-Use an [FPVGate](https://github.com/LouisHitchcock/FPVGate) lap timer as timing hardware in [RotorHazard](https://github.com/RotorHazard/RotorHazard).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/LouisHitchcock/FPVGate/main/images/logo/WhiteLogo.png">
+  <img src="https://raw.githubusercontent.com/LouisHitchcock/FPVGate/main/images/logo/BlackLogo.png" width="80" alt="FPVGate">
+</picture>
 
-An FPVGate with an ESP32-C5 receiver times up to eight pilots from one gate; an RX5808 FPVGate times one. Either way it appears in RotorHazard as nodes, like any other timer:
+[![Latest release](https://img.shields.io/github/v/release/LouisHitchcock/fpvgate-rh-plugin?label=release&color=009688)](https://github.com/LouisHitchcock/fpvgate-rh-plugin/releases/latest)
+[![RotorHazard 4.4+](https://img.shields.io/badge/RotorHazard-4.4%2B-2ea44f)](https://github.com/RotorHazard/RotorHazard)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-lightgrey)](LICENSE)
+[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/XwammuWCCj)
 
-- passes carry the gate's own timestamp, so lap times don't depend on Wi-Fi delay
-- RotorHazard sets each node's frequency and enter/exit levels on the gate
-- live RSSI for every node on the Run page, with crossing indicators
-- all of RotorHazard's event tools work: heats, classes, formats, results, marshaling
+**[Website](https://fpvgate.xyz)** ·
+**[FPVGate](https://github.com/LouisHitchcock/FPVGate)** ·
+**[FPVGate C5MK](https://github.com/LouisHitchcock/FPVGateC5MK)** ·
+**[Web flasher](https://fpvgate.xyz/flasher.html)** ·
+**[Integration guide](https://github.com/LouisHitchcock/FPVGate/blob/main/docs/ROTORHAZARD_INTEGRATION.md)**
 
-## Requirements
+Use an FPVGate as network-connected timing hardware in RotorHazard. The plugin
+adds one timing node for an RX5808 gate or up to eight for an ESP32-C5 gate.
+RotorHazard runs your heats and records your results. The gate supplies live
+RSSI and passes with its own timestamps.
 
-- RotorHazard 4.4.0 or later
-- FPVGate firmware [v1.9.0-Multi-Alpha-2](https://github.com/LouisHitchcock/FPVGate/releases/tag/v1.9.0-Multi-Alpha-2) or later for the hardware interface (older firmware still works the version 1 way, see below)
-- The gate and RotorHazard on the same network
+## Quick navigation
+
+| I want to… | Go to |
+|---|---|
+| Connect an FPVGate to RotorHazard | [Installation](#installation) and [setup](#setup) |
+| Plug an ESP32-C5 directly into RotorHazard over USB | [C5MK USB guide](https://github.com/LouisHitchcock/FPVGateC5MK/blob/main/docs/USB_ROTORHAZARD.md) |
+| Tune receivers or mirror a race on the gate | [Gate settings](#gate-settings) |
+| Add timing points around the course | [Split times](#split-times) |
+| Check versions or recover a connection | [Compatibility](#compatibility) and [troubleshooting](#troubleshooting) |
+
+## Choose your connection
+
+| Hardware | Connection to RotorHazard | Timing nodes |
+|---|---|---|
+| FPVGate with RX5808, including Novacore AIO | This plugin over a network connection to the gate | 1 per gate |
+| FPVGate with ESP32-C5, including C5MK AIO | This plugin over a network connection to the gate | Up to 8 per gate |
+| ESP32-C5 running FPVGate C5MK directly | Native RotorHazard serial nodes over USB | Up to 8 on one USB port |
+
+## What it does
+
+- **Gate-timestamped passes.** The plugin converts gate timestamps to
+  RotorHazard's clock, so laps use the time of the pass at the gate.
+- **Live RSSI and tuning.** See each node's signal and crossing indicator,
+  change frequency and EnterAt/ExitAt in RotorHazard, and review recorded RSSI in Marshal.
+- **Race mirroring.** Have the gate's display, LEDs and speaker follow the
+  RotorHazard race when those outputs are available.
+- **Reconnect and replay.** Plugin v2.3.2 reconnects after a gate reboot.
+  With replay-capable firmware, the plugin can recover up to 64 passes after
+  a connection drops. Recovered passes keep their original timestamps. A
+  gate reboot clears the previous boot's buffer.
 
 ## Installation
 
-### Community Plugins
-Community catalogue inclusion is pending. Once approved, open **Settings > Plugins > Browse Community Plugins** in RotorHazard, find **FPVGate** and install it. Until then, use the manual installation below.
-
-### Manual
-1. Download the source ZIP from the [latest release](https://github.com/LouisHitchcock/fpvgate-rh-plugin/releases/latest), extract it, and copy `custom_plugins/fpvgate/` into your RotorHazard data `plugins/` folder (e.g. `~/rh-data/plugins/fpvgate/`). If upgrading, replace the existing `fpvgate` plugin folder rather than installing a second copy.
-2. Restart RotorHazard.
+1. Download the plugin ZIP from the [latest release](https://github.com/LouisHitchcock/fpvgate-rh-plugin/releases/latest).
+2. Stop RotorHazard. Extract the ZIP and copy `custom_plugins/fpvgate/` into
+   the `plugins/` directory under your RotorHazard data folder. A typical
+   install ends up at `~/rh-data/plugins/fpvgate/__init__.py`. For an
+   upgrade, replace the existing `fpvgate` directory.
+3. Start RotorHazard.
 
 ## Setup
 
-1. In RotorHazard, open **Settings > FPVGate** and enter the gate's IP address.
-2. Restart RotorHazard. The plugin asks the gate how many nodes it has (eight for an ESP32-C5 gate, one for RX5808) and adds them.
-3. The FPVGate panel shows **Connected**, the firmware version and how closely the clocks are synchronized.
+1. Make sure the RotorHazard server can reach the gate over Wi-Fi, Ethernet
+   or USB networking. [FPVGate networking guide](https://github.com/LouisHitchcock/FPVGate/blob/main/docs/NETWORKING.md)
+2. In RotorHazard, open **Settings > FPVGate** and save the gate's IP address
+   or hostname in **FPVGate Address**. Restart RotorHazard to add the gate's nodes.
+3. Check that the **FPVGate** panel shows **Connected**, then open
+   **Settings > Sensor Tuning** to check live RSSI.
 
-Nothing needs setting on the gate. The plugin reconnects when a gate
-reboots. With firmware that advertises `passSeq` in `/api/rh/info`, the
-plugin also recovers up to 64 buffered passes after a connection drops.
-Each recovered pass uses its original gate timestamp. The buffer resets
-when the gate reboots.
+On the first connection, RotorHazard adopts the gate's frequencies and
+thresholds into the current profile. It sends subsequent changes to the
+gate. ESP32-C5 receivers tune 5180 to 5917 MHz. The plugin logs a warning
+and switches off a node set outside that range.
 
-On the first connection, the gate's frequencies and enter/exit levels are copied into RotorHazard's current profile. Subsequent frequency and threshold changes in RotorHazard are sent to the gate. An ESP32-C5 gate tunes 5180 to 5917 MHz; a node set outside that range is switched off and RotorHazard logs a warning.
+### Gate settings
 
-**Run races on the gate too** (on by default) also starts, stops and clears the gate's own race, so its display, LEDs and speaker follow RotorHazard. Turn it off to use the gate purely as a receiver.
+| Setting | What it does |
+|---|---|
+| **Nodes** | Sets a fallback node count when the gate is unreachable at startup. |
+| **Run races on the gate too** | Mirrors race start, stop and clear on the gate. Enabled by default. |
+| **Full-resolution RSSI** | Uses the C5's 0–1023 scale instead of 0–255 with firmware that reports `rawMax`. Thresholds use the same scale and snap to steps of four. Restart RotorHazard after changing this option. |
+| **LED Gate Address** | Optional address of an FPVGate LED Controller to show race starts, finishes and laps. |
 
-**Full-resolution RSSI** (off by default) shows an ESP32-C5 gate's RSSI as 0-1023 instead of 0-255, for finer graphs in Sensor Tuning. EnterAt and ExitAt switch to the same scale and snap to steps of 4, the gate's own steps. Restart RotorHazard after changing it. It needs gate firmware that reports `rawMax` in `/api/rh/info` (later than 1.9.0-Multi-Alpha-2); with older firmware the plugin logs a warning and stays on 0-255.
+## Compatibility
+
+| Feature | Requirement |
+|---|---|
+| Lap timing and receiver nodes | RotorHazard 4.4.0 or later and FPVGate firmware [v1.9.0-Multi-Alpha-2](https://github.com/LouisHitchcock/FPVGate/releases/tag/v1.9.0-Multi-Alpha-2) or later for the hardware interface. |
+| Pass replay | Plugin v2.3.2 and gate firmware that reports `"passSeq": true` from `/api/rh/info`. |
+| Split timing | RotorHazard with the plugin split timer API, RHAPI 1.10. |
+| Split gate tuning inside RotorHazard | RotorHazard with the proposed `register_sensor_tuning` API, RHAPI 1.11. |
+
+Pass replay was bench-tested with injected passes on a Waveshare S3-ETH and
+ESP32-C5 receiver using RotorHazard 4.5.2 and 4.6.0-dev.3. Physical
+eight-pilot race testing is still outstanding. [Plugin release notes](RELEASE_NOTES.md)
 
 ## Split times
 
-More FPVGates part way round the course give each pilot split times. RotorHazard records them as its own split timers: on the Race page, announced, saved with the race, and with a speed if you give the distance between gates. This needs RotorHazard with split timers for plugins (RHAPI 1.10); on older versions the FPVGate panel says so, and lap timing works as before.
+Additional FPVGates can record split times on RotorHazard's Race page and
+save them with the race.
 
-1. Set up the start/finish gate as above.
-2. In **Settings > FPVGate**, enter the first split gate's address in **Split Gate 1**. For more split gates, press **Add Split Gate** for another row; add them in the order pilots pass them. Restart RotorHazard. The FPVGate panel shows each split gate's connection.
-3. Each split gate's node 1 follows the finish gate's node 1, node 2 follows node 2, and so on: they are tuned to the same frequencies, and follow changes made in RotorHazard. A split gate with fewer nodes (an RX5808 gate has one) times the first seats only.
-4. In **Settings > Sensor Tuning**, each split gate appears below the main gate's receivers, with RH's RSSI graph, crossing indicator, and independent EnterAt/ExitAt controls. Change a value or drag a threshold line to save levels directly to that split gate. **Capture** averages that receiver's samples for three seconds and keeps EnterAt at least five RSSI units below a known node peak, matching RH's existing capture behavior. A disconnect cancels capture. Each gate keeps its own thresholds because it sees a pilot at a different strength. This integration needs the proposed `rhapi.ui.register_sensor_tuning` API (RHAPI 1.11). On older RH builds, configure split thresholds on the gate itself; there is no separate plugin tuning page.
-5. Optional: a **Split Distance** for each gate, the distance from the gate before it, gives a speed for each split (metres give m/s, metres x 3.6 give km/h). **Split Callouts** chooses what is announced.
-6. To remove a split gate, press its **Remove Split Gate** button and restart RotorHazard: its row goes, and the split gates after it move up a number. (Clearing its address does the same at the next restart.)
-7. If you also use RotorHazard secondary timers as split timers, set **First Split Number** to the number after theirs.
+1. Set up the start/finish gate first. In **Settings > FPVGate**, enter the
+   first split gate's address in **Split Gate 1**. Use **Add Split Gate** for
+   any other gates in course order, then restart RotorHazard.
+2. Split gate slots follow the corresponding finish gate frequencies.
+   Set each gate's own thresholds in **Settings > Sensor Tuning** if your
+   RotorHazard build supports RHAPI 1.11, or configure them on the gate.
+3. Optionally enter **Split Distance** in metres from the previous timing
+   point for speed, and select **Split Callouts**. If RotorHazard secondary
+   timers provide the first splits, set **First Split Number** to the next
+   number.
+4. Use **Remove Split Gate** and restart RotorHazard to remove a gate.
 
-RotorHazard decides what counts as a split, as for its own split timers: split 1 after each lap pass, then each split after the one before; a split out of order or after a missed one is ignored, and there must be a pilot in the seat.
+In Sensor Tuning, **Capture** uses three seconds of receiver samples and
+keeps EnterAt at least five RSSI units below a known peak. A disconnect
+cancels capture. RotorHazard applies its usual split order and requires an
+assigned pilot in the seat. A single-node RX5808 split gate serves the first
+seat.
 
-## Testing status
+## Troubleshooting
 
-Recovery after a network interruption was bench-tested on Waveshare
-ESP32-S3-ETH with an ESP32-C5 receiver. Earlier tests used a Seeed XIAO
-ESP32S3 with an ESP32-C5 receiver over USB networking, including 28
-RotorHazard races. Physical eight-pilot race testing is still outstanding.
+| Symptom | Check |
+|---|---|
+| The panel says **Not connected** | Open `http://<gate>/api/rh/info` from the machine running RotorHazard. Check routing to the gate, including from inside any VM or container. |
+| No FPVGate nodes appear | Save **FPVGate Address**, restart RotorHazard and check that only one copy of the plugin is installed. |
+| Passes are missing after a disconnect | Look for `"passSeq": true` in `/api/rh/info`. The RotorHazard log reports replayed passes and passes that fell out of the buffer. |
 
 ## How it works
 
-The plugin registers an FPVGate hardware interface with RotorHazard and talks to the gate over HTTP:
-
-| | |
-|---|---|
-| `GET /api/rh/info` | firmware, receiver, frequency range and each node's frequency and levels |
-| `GET /api/rh/clock` | the gate's clock. Polled every 5 seconds to keep the clocks in step; while it is polled, the gate reports every pass |
-| `POST /api/rh/node` | set one node's frequency and enter/exit levels |
-| `GET /api/rh/passes?since=N` | recover passes after sequence N on firmware with replay |
-| `GET /api/rh/events` | server-sent events for the plugin only: `rhPass` (a pass, timed at its RSSI peak) and `rhRssi` (every node, 20 times a second, each the highest RSSI since the last; 10 on older firmware) |
-
-RotorHazard keeps that RSSI history for each race (the gate declares full RSSI marshaling), so the Marshal page can show the trace and recalculate laps from new Enter/Exit levels.
-
-The clock offset comes from the poll with the fastest round trip among the last 12, so it follows crystal drift over a long event. New offsets are adopted between crossings, keeping a pass and its RSSI history on the same clock mapping.
+The plugin polls the gate clock, sets node frequencies and thresholds over
+HTTP, and listens for `rhPass` and `rhRssi` over server-sent events. It uses
+the clock sample with the shortest recent round trip and applies clock
+corrections between crossings. RotorHazard stores RSSI history for Marshal.
+[HTTP endpoints and replay format](https://github.com/LouisHitchcock/FPVGate/blob/main/docs/ROTORHAZARD_INTEGRATION.md#how-it-works)
 
 ## Version 1 firmware
 
-Firmware before 1.9.0 POSTs laps to the plugin itself (`/fpvgate/lap`, clock sync from `/fpvgate/time`). That still works: set the gate's Race Synchronization role to RotorHazard with this computer's IP and the pilot's seat. Only one pilot is timed that way; update the gate for all of them. Firmware after 1.9.0-Multi-Alpha-2 no longer has that role, because the plugin connects to the gate instead.
+Legacy firmware can still post laps to `/fpvgate/lap` and synchronise
+through `/fpvgate/time`. On those gates, set Race Synchronization to
+**RotorHazard** and enter the server's IP address and the pilot's seat.
+This mode supplies one seat.
 
-## License
+## Licence
 
-MIT
+MIT. [Licence text](LICENSE)
