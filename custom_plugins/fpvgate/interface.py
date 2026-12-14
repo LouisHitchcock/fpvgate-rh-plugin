@@ -27,6 +27,11 @@ builds). The plugin talks to it over HTTP:
     "levelPeakAge": per node, how many us before "us" the first and last
     samples at its peak were. The history then has each peak at its sample
     time, so the Marshal page recalculates passes to the live times.
+    Gates that report "passSeq" in /api/rh/info number each rhPass ("seq")
+    and keep the last 64 passes:
+    GET  /api/rh/passes?since=n  {"bootId", "latestSeq", "truncated",
+                                  "passes": [{"seq", "node", "us", ...}]}
+    After the stream reconnects, the plugin reads the passes it missed there.
 
 Passes carry the gate's timestamp, converted with the measured clock offset.
 Network delay affects arrival order and admission near race boundaries, but
@@ -39,6 +44,7 @@ from collections import deque
 from time import monotonic
 
 import gevent
+import gevent.event
 import gevent.lock
 import gevent.queue
 import requests
@@ -69,6 +75,9 @@ PEAK_AGE_MAX_US = 1_000_000
 # Marshal; split passes have no Marshal recovery path.
 PASS_BACKLOG_MAX = 64
 OVERLOAD_LOG_S = 5.0            # at most one overload warning this often
+# Pass sequence numbers remembered, so a pass both replayed after a reconnect
+# and sent on the new stream is handed to RotorHazard once.
+SEEN_PASSES = 256
 
 
 def get_info(address, timeout=HTTP_TIMEOUT_S):
@@ -141,6 +150,11 @@ class FPVGateInterface(BaseHardwareInterface):
         self._running = False
         self._threads = []
         self._stream_response = None
+        self._boot_id = None          # the gate boot the pass numbers below belong to
+        self._last_seq = 0            # replay from after this
+        self._seen = deque(maxlen=SEEN_PASSES)
+        self.passes_replayed = 0
+        self.passes_missed = 0        # gone from the gate's record before a replay
         self._session = requests.Session()
         self._push_lock = gevent.lock.BoundedSemaphore()
         self._clock_lock = gevent.lock.BoundedSemaphore()
@@ -200,6 +214,11 @@ class FPVGateInterface(BaseHardwareInterface):
         self._clock.clear()
         self._offset = None
         self._last_clock_reading = None
+        if address is not None:
+            # Another gate's numbering: start afresh rather than replay.
+            self._boot_id = None
+            self._last_seq = 0
+            self._seen.clear()
         return self.start()
 
     def _set_connected(self, connected):
@@ -294,6 +313,10 @@ class FPVGateInterface(BaseHardwareInterface):
                     response.raise_for_status()
                     self._stream_response = response
                     self._set_connected(True)
+                    # Before reading the stream, so the missed passes reach
+                    # RotorHazard ahead of the new ones.
+                    if info.get("passSeq") and not self._replay_missed():
+                        raise ConnectionError("pass replay unavailable")
                     event, data = None, []
                     # chunk_size=1: the default 512 waits for ~7 events and
                     # delivers them in bursts about a second apart.
@@ -316,6 +339,57 @@ class FPVGateInterface(BaseHardwareInterface):
             self._set_connected(False)
             if self._running:
                 gevent.sleep(RECONNECT_S)
+
+    def _get_passes(self, since):
+        response = self._session.get(f"http://{self.address}/api/rh/passes", params={"since": since},
+                                     timeout=HTTP_TIMEOUT_S)
+        response.raise_for_status()
+        return response.json()
+
+    def _replay_missed(self):
+        """Hand RotorHazard the passes the gate made while the stream was
+        down. On the first connection, only note where the gate's numbering
+        is: earlier passes belong to no race RotorHazard has seen."""
+        try:
+            since = self._last_seq
+            record = self._get_passes(since)
+            boot = record.get("bootId")
+            if self._boot_id is None:
+                # Not marked seen: a pass made since the stream opened is
+                # still to come on it.
+                self._boot_id = boot
+                self._last_seq = record.get("latestSeq", 0)
+                return True
+            if boot != self._boot_id:
+                # The gate rebooted and numbers from 1 again; its clock was
+                # resynchronised before this stream opened.
+                logger.info("FPVGate at %s rebooted; recovering the passes since", self.address)
+                self._resync_clock()
+                record = self._get_passes(0)
+                if record.get("bootId") != boot:
+                    return False
+                self._boot_id = boot
+                self._seen.clear()
+                self._last_seq = since = 0
+            passes = record.get("passes", [])
+            if record.get("truncated"):
+                first = passes[0]["seq"] if passes else record.get("latestSeq", since) + 1
+                missed = first - since - 1
+                self.passes_missed += missed
+                self._last_seq = first - 1
+                logger.warning("FPVGate at %s: %d passes fell out of the replay buffer", self.address, missed)
+            replayed = 0
+            for msg in passes:
+                if msg.get("seq") not in self._seen:
+                    self._on_pass(msg)
+                    replayed += 1
+            if replayed:
+                self.passes_replayed += replayed
+                logger.info("FPVGate at %s: recovered %d passes missed while disconnected", self.address, replayed)
+            return True
+        except (OSError, ValueError) as exc:
+            logger.warning("FPVGate at %s: could not recover missed passes (%s)", self.address, exc)
+            return False
 
     def _apply_info(self, info):
         self.info = info
@@ -349,11 +423,22 @@ class FPVGateInterface(BaseHardwareInterface):
 
     def _handle_event(self, event, data):
         if event == "rhPass":
-            self._on_pass(json.loads(data))
+            msg = json.loads(data)
+            seq = msg.get("seq", 0)
+            if self._boot_id is not None and seq > self._last_seq + 1:
+                if not self._replay_missed() or seq > self._last_seq + 1:
+                    raise ConnectionError("pass sequence gap could not be recovered")
+            self._on_pass(msg)
         elif event == "rhRssi":
             self._on_rssi(json.loads(data))
 
     def _on_pass(self, msg):
+        seq = msg.get("seq")
+        if seq is not None:
+            if seq in self._seen:
+                return
+            self._seen.append(seq)
+            self._last_seq = max(self._last_seq, seq)
         index = msg.get("node", -1)
         if not 0 <= index < len(self._nodes) or self._offset is None:
             return
